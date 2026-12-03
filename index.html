@@ -7,54 +7,46 @@
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
+  <div class="bg-fx" id="bgFx" aria-hidden="true"></div>
+
   <div class="app">
     <header class="topbar">
       <div class="logo">
         <span class="logo-mark">♫</span>
         <span class="logo-text">Честняков <b>FM</b></span>
       </div>
-      <div class="eq" id="eq" aria-hidden="true">
-        <span></span><span></span><span></span><span></span><span></span>
-      </div>
+      <div class="eq" id="eq"><span></span><span></span><span></span><span></span></div>
     </header>
 
     <main class="player">
       <div class="cover-wrap">
+        <!-- Если картинки нет, скрипт подставит встроенную SVG-заглушку -->
         <img id="cover" class="cover" src="" alt="Обложка" />
-        <div class="cover-glow" id="coverGlow"></div>
       </div>
 
       <div class="meta">
-        <h1 id="title" class="track-title">Нажми «Слушать»</h1>
+        <h1 id="title" class="track-title">В эфире</h1>
         <p id="artist" class="track-artist">Честняков FM</p>
       </div>
 
-      <div class="progress-row">
-        <span id="currentTime" class="time">0:00</span>
-        <input id="progress" class="progress" type="range" min="0" max="100" value="0" step="0.1" />
-        <span id="duration" class="time">0:00</span>
-      </div>
-
       <div class="controls">
-        <button id="shuffleBtn" class="ctrl small" title="Перемешать">🔀</button>
-        <button id="prevBtn" class="ctrl" title="Назад">⏮</button>
-        <button id="playBtn" class="ctrl play" title="Слушать">▶</button>
-        <button id="nextBtn" class="ctrl" title="Вперёд">⏭</button>
-        <button id="repeatBtn" class="ctrl small active" title="Повтор">🔁</button>
+        <!-- Оставили только Play/Pause -->
+        <button id="playBtn" class="ctrl play" title="Слушать эфир">▶</button>
       </div>
 
-      <div class="volume-row">
-        <span class="vol-icon">🔊</span>
-        <input id="volume" class="volume" type="range" min="0" max="1" step="0.01" value="0.8" />
+      <!-- Громкость спрятана в кнопку -->
+      <div class="volume-control">
+        <button id="volBtn" class="vol-toggle">🔊</button>
+        <input id="volume" class="volume-slider" type="range" min="0" max="1" step="0.01" value="0.8" />
       </div>
     </main>
 
     <footer class="footer">
-      <span>© Честняков FM</span>
+      <span>Время сервера: <span id="serverTime">--:--:--</span></span>
     </footer>
   </div>
 
-  <audio id="audio" preload="metadata"></audio>
+  <audio id="audio" preload="auto"></audio>
   <script src="script.js"></script>
 </body>
 </html>
