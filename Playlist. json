@@ -1,14 +1,21 @@
-[
-  {
-    "title": "Название трека 1",
-    "artist": "Исполнитель 1",
-    "src": "music/track1.mp3",
-    "cover": "music/covers/cover1.jpg"
-  },
-  {
-    "title": "Название трека 2",
-    "artist": "Исполнитель 2",
-    "src": "music/track2.mp3",
-    "cover": "music/covers/cover2.jpg"
-  }
-]
+{
+  "timezone": "Europe/Moscow",
+  "fallbackAudio": "music/perebivka.mp3",
+  "defaultCover": "music/cover.jpg",
+  "schedule": [
+    {
+      "start": "10:00",
+      "end": "10:30",
+      "title": "Утреннее шоу",
+      "artist": "Честняков FM",
+      "src": "music/track_morning.mp3"
+    },
+    {
+      "start": "10:30",
+      "end": "11:00",
+      "title": "Дневной блок",
+      "artist": "Честняков FM",
+      "src": "music/track_day.mp3"
+    }
+  ]
+}
