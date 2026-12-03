@@ -261,3 +261,44 @@ input[type="range"]::-moz-range-thumb {
   .ctrl.play { width: 64px; height: 64px; font-size: 22px; }
   .ctrl { width: 48px; height: 48px; font-size: 18px; }
 }
+
+/* Контейнер для громкости */
+.volume-control {
+  position: relative;
+  display: flex;
+  justify-content: center;
+  margin-top: 10px;
+}
+
+.vol-toggle {
+  background: transparent;
+  border: none;
+  color: var(--text-dim);
+  font-size: 20px;
+  cursor: pointer;
+  transition: color 0.3s;
+}
+
+.vol-toggle:hover { color: var(--text); }
+
+/* Слайдер громкости, который появляется при наведении/клике */
+.volume-slider {
+  position: absolute;
+  top: 100%;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 120px;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.3s;
+  background: var(--card);
+  padding: 10px;
+  border-radius: 10px;
+  margin-top: 10px;
+}
+
+.volume-control:hover .volume-slider,
+.volume-slider:focus {
+  opacity: 1;
+  pointer-events: auto;
+}
