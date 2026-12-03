@@ -9,34 +9,23 @@ const volumeSlider = document.getElementById('volume');
 
 let playlistData = null;
 let currentTrackSrc = '';
-let isLiveMode = false; // Флаг: играет ли сейчас эфир
+let isLiveMode = false;
 let scheduleCheckInterval;
 let fallbackLoop = false;
 
-// Встроенная заглушка для обложки (свечение)
-const DEFAULT_COVER = 'data:image/svg+xml;utf8,' + encodeURIComponent(`
-<svg xmlns="http://www.w3.org/2000/svg" width="400" height="400">
-  <defs>
-    <linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#7c5cff"/><stop offset="1" stop-color="#00d4ff"/>
-    </linearGradient>
-  </defs>
-  <rect width="400" height="400" fill="#14141f"/>
-  <circle cx="200" cy="200" r="110" fill="url(#g)" opacity="0.2"/>
-  <text x="200" y="235" font-size="110" text-anchor="middle" fill="url(#g)" font-family="Arial">♫</text>
-</svg>`);
+// Обложка лежит рядом с index.html, поэтому просто имя файла
+const DEFAULT_COVER = 'image1';
 
 // === 1. Загрузка данных ===
 async function init() {
   try {
     const res = await fetch('playlist.json', { cache: 'no-store' });
     playlistData = await res.json();
-    
-    // Ставим дефолтную обложку, если нет в конфиге
-    coverEl.src = playlistData.defaultCover || DEFAULT_COVER;
+
+    // Ставим обложку по умолчанию
+    coverEl.src = DEFAULT_COVER;
     coverEl.onerror = () => { coverEl.src = DEFAULT_COVER; };
-    
-    // Запускаем цикл проверки времени
+
     startScheduleChecker();
   } catch (e) {
     titleEl.textContent = 'Ошибка загрузки расписания';
@@ -47,27 +36,26 @@ async function init() {
 // === 2. Получение точного времени с сервера ===
 async function getServerTime() {
   try {
-    // Используем бесплатный API мирового времени
-    const res = await fetch(`http://worldtimeapi.org/api/timezone/${playlistData.timezone}`);
+    const res = await fetch(
+      `https://time.now/developer/api/time?timezone=${encodeURIComponent(playlistData.timezone)}`
+    );
     const data = await res.json();
-    // API отдает время в ISO формате, парсим в Date
     return new Date(data.datetime);
   } catch (e) {
     console.warn('Не удалось получить время с сервера, берем локальное');
-    return new Date(); // Если сервер упал, берем время устройства
+    return new Date();
   }
 }
 
-// === 3. Проверка расписания (IF/ELSE) ===
+// === 3. Проверка расписания ===
 async function checkSchedule() {
   if (!playlistData) return;
 
   const now = await getServerTime();
   serverTimeEl.textContent = now.toLocaleTimeString('ru-RU');
-  
+
   const currentMinutes = now.getHours() * 60 + now.getMinutes();
-  
-  // Ищем трек в расписании
+
   let activeBlock = null;
   for (const block of playlistData.schedule) {
     const [startH, startM] = block.start.split(':').map(Number);
@@ -75,7 +63,6 @@ async function checkSchedule() {
     const startMin = startH * 60 + startM;
     const endMin = endH * 60 + endM;
 
-    // Простая проверка: попадаем ли в интервал
     if (currentMinutes >= startMin && currentMinutes < endMin) {
       activeBlock = block;
       break;
@@ -83,36 +70,34 @@ async function checkSchedule() {
   }
 
   if (activeBlock) {
-    // Если по расписанию есть трек, но он еще не играет или это другой трек
     if (currentTrackSrc !== activeBlock.src) {
       console.log(`В эфире: ${activeBlock.title}`);
       titleEl.textContent = activeBlock.title;
       artistEl.textContent = activeBlock.artist || 'Честняков FM';
-      
-      // Ставим обложку из расписания, если есть
-      if (activeBlock.cover) coverEl.src = activeBlock.cover;
-      else coverEl.src = playlistData.defaultCover || DEFAULT_COVER;
+
+      // Обложка всегда image1
+      coverEl.src = DEFAULT_COVER;
 
       currentTrackSrc = activeBlock.src;
       fallbackLoop = false;
       audio.src = activeBlock.src;
-      
+
       if (isLiveMode) {
         audio.play().catch(console.warn);
       }
     }
   } else {
-    // === ВРЕМЯ НЕ НАСТУПИЛО (или перерыв) ===
-    // Включаем запасной файл (перебивку), если он есть и мы не в эфире
     if (!currentTrackSrc || currentTrackSrc !== playlistData.fallbackAudio) {
       console.log('Вне эфира. Играет перебивка.');
       titleEl.textContent = 'Перерыв / Перебивка';
-artistEl.textContent = 'Честняков FM';
+      artistEl.textContent = 'Честняков FM';
+
+      coverEl.src = DEFAULT_COVER;
+
       currentTrackSrc = playlistData.fallbackAudio;
-      
       audio.src = playlistData.fallbackAudio;
-      audio.loop = true; // Перебивка играет по кругу
-      
+      audio.loop = true;
+
       if (isLiveMode) {
         audio.play().catch(console.warn);
       }
@@ -120,28 +105,23 @@ artistEl.textContent = 'Честняков FM';
   }
 }
 
-// === 4. Логика окончания трека (IF/ELSE) ===
+// === 4. Логика окончания трека ===
 audio.addEventListener('ended', async () => {
-  // Трек закончился. Проверяем время: может, следующий уже начался?
   await checkSchedule();
-  
-  // Если время не наступило и мы не в фоллбэке — включаем перебивку
-  if (!isLiveMode) return; // Если юзер на паузе, ничего не делаем
-  
+  if (!isLiveMode) return;
+
   if (currentTrackSrc !== playlistData.fallbackAudio) {
-    // Если трек кончился, а время следующего не пришло, checkSchedule 
-    // сам переключит на fallbackAudio и запустит его по кругу (audio.loop = true)
     audio.play().catch(console.warn);
   }
 });
 
-// === 5. Запуск цикла проверки (каждые 10 секунд) ===
+// === 5. Запуск цикла проверки ===
 function startScheduleChecker() {
-  checkSchedule(); // Первый запуск
-  scheduleCheckInterval = setInterval(checkSchedule, 10000); // Проверка каждые 10 сек
+  checkSchedule();
+  scheduleCheckInterval = setInterval(checkSchedule, 10000);
 }
 
-// === 6. Управление (Play/Pause) ===
+// === 6. Управление Play/Pause ===
 playBtn.addEventListener('click', () => {
   if (audio.paused) {
     isLiveMode = true;
@@ -164,9 +144,7 @@ volumeSlider.addEventListener('input', () => {
 });
 audio.volume = volumeSlider.value;
 
-// === 🎨 Визуализация фона (код из прошлого сообщения) ===
-// ... (вставь сюда код визуализации startBgFx и stopBgFx из прошлого ответа) ...
-// Только не забудь привязать:
+// === Визуализация фона ===
 // audio.addEventListener('play', startBgFx);
 // audio.addEventListener('pause', stopBgFx);
 
