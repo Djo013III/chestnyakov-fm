@@ -1,170 +1,173 @@
-const audio     = document.getElementById('audio');
-const playBtn   = document.getElementById('playBtn');
-const prevBtn   = document.getElementById('prevBtn');
-const nextBtn   = document.getElementById('nextBtn');
-const shuffleBtn= document.getElementById('shuffleBtn');
-const repeatBtn = document.getElementById('repeatBtn');
-const progress  = document.getElementById('progress');
-const volume    = document.getElementById('volume');
-const titleEl   = document.getElementById('title');
-const artistEl  = document.getElementById('artist');
-const coverEl   = document.getElementById('cover');
-const currentTimeEl = document.getElementById('currentTime');
-const durationEl    = document.getElementById('duration');
-const eq        = document.getElementById('eq');
+const audio = document.getElementById('audio');
+const playBtn = document.getElementById('playBtn');
+const titleEl = document.getElementById('title');
+const artistEl = document.getElementById('artist');
+const coverEl = document.getElementById('cover');
+const serverTimeEl = document.getElementById('serverTime');
+const volBtn = document.getElementById('volBtn');
+const volumeSlider = document.getElementById('volume');
 
-let playlist = [];
-let index = 0;
-let shuffle = false;
-let repeat = true; // по умолчанию повтор включён
-let playing = false;
+let playlistData = null;
+let currentTrackSrc = '';
+let isLiveMode = false; // Флаг: играет ли сейчас эфир
+let scheduleCheckInterval;
+let fallbackLoop = false;
 
-// Заглушка-обложка (SVG data URI)
-const PLACEHOLDER = 'data:image/svg+xml;utf8,' + encodeURIComponent(`
+// Встроенная заглушка для обложки (свечение)
+const DEFAULT_COVER = 'data:image/svg+xml;utf8,' + encodeURIComponent(`
 <svg xmlns="http://www.w3.org/2000/svg" width="400" height="400">
   <defs>
     <linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#7c5cff"/>
-      <stop offset="1" stop-color="#00d4ff"/>
+      <stop offset="0" stop-color="#7c5cff"/><stop offset="1" stop-color="#00d4ff"/>
     </linearGradient>
   </defs>
   <rect width="400" height="400" fill="#14141f"/>
-  <circle cx="200" cy="200" r="110" fill="url(#g)" opacity="0.25"/>
-  <text x="200" y="235" font-size="130" text-anchor="middle" fill="url(#g)" font-family="Arial">♫</text>
+  <circle cx="200" cy="200" r="110" fill="url(#g)" opacity="0.2"/>
+  <text x="200" y="235" font-size="110" text-anchor="middle" fill="url(#g)" font-family="Arial">♫</text>
 </svg>`);
 
-// === Загрузка плейлиста ===
-async function loadPlaylist() {
+// === 1. Загрузка данных ===
+async function init() {
   try {
     const res = await fetch('playlist.json', { cache: 'no-store' });
-    playlist = await res.json();
-    if (!playlist.length) throw new Error('Плейлист пуст');
-    loadTrack(0, false);
+    playlistData = await res.json();
+    
+    // Ставим дефолтную обложку, если нет в конфиге
+    coverEl.src = playlistData.defaultCover || DEFAULT_COVER;
+    coverEl.onerror = () => { coverEl.src = DEFAULT_COVER; };
+    
+    // Запускаем цикл проверки времени
+    startScheduleChecker();
   } catch (e) {
-    console.error('Ошибка загрузки плейлиста:', e);
-    titleEl.textContent = 'Не удалось загрузить плейлист';
-    artistEl.textContent = 'Проверьте playlist.json';
-    coverEl.src = PLACEHOLDER;
+    titleEl.textContent = 'Ошибка загрузки расписания';
+    console.error(e);
   }
 }
 
-function loadTrack(i, autoplay = true) {
-  if (!playlist.length) return;
-  index = (i + playlist.length) % playlist.length;
-  const track = playlist[index];
-
-  audio.src = track.src;
-  titleEl.textContent = track.title || 'Без названия';
-  artistEl.textContent = track.artist || 'Честняков FM';
-  coverEl.src = track.cover || PLACEHOLDER;
-  coverEl.onerror = () => { coverEl.src = PLACEHOLDER; };
-
-  progress.value = 0;
-  progress.style.setProperty('--fill', '0%');
-  currentTimeEl.textContent = '0:00';
-  durationEl.textContent = '0:00';
-
-  if (autoplay) playAudio();
+// === 2. Получение точного времени с сервера ===
+async function getServerTime() {
+  try {
+    // Используем бесплатный API мирового времени
+    const res = await fetch(`http://worldtimeapi.org/api/timezone/${playlistData.timezone}`);
+    const data = await res.json();
+    // API отдает время в ISO формате, парсим в Date
+    return new Date(data.datetime);
+  } catch (e) {
+    console.warn('Не удалось получить время с сервера, берем локальное');
+    return new Date(); // Если сервер упал, берем время устройства
+  }
 }
 
-function playAudio() {
-  audio.play().then(() => {
-    playing = true;
+// === 3. Проверка расписания (IF/ELSE) ===
+async function checkSchedule() {
+  if (!playlistData) return;
+
+  const now = await getServerTime();
+  serverTimeEl.textContent = now.toLocaleTimeString('ru-RU');
+  
+  const currentMinutes = now.getHours() * 60 + now.getMinutes();
+  
+  // Ищем трек в расписании
+  let activeBlock = null;
+  for (const block of playlistData.schedule) {
+    const [startH, startM] = block.start.split(':').map(Number);
+    const [endH, endM] = block.end.split(':').map(Number);
+    const startMin = startH * 60 + startM;
+    const endMin = endH * 60 + endM;
+
+    // Простая проверка: попадаем ли в интервал
+    if (currentMinutes >= startMin && currentMinutes < endMin) {
+      activeBlock = block;
+      break;
+    }
+  }
+
+  if (activeBlock) {
+    // Если по расписанию есть трек, но он еще не играет или это другой трек
+    if (currentTrackSrc !== activeBlock.src) {
+      console.log(`В эфире: ${activeBlock.title}`);
+      titleEl.textContent = activeBlock.title;
+      artistEl.textContent = activeBlock.artist || 'Честняков FM';
+      
+      // Ставим обложку из расписания, если есть
+      if (activeBlock.cover) coverEl.src = activeBlock.cover;
+      else coverEl.src = playlistData.defaultCover || DEFAULT_COVER;
+
+      currentTrackSrc = activeBlock.src;
+      fallbackLoop = false;
+      audio.src = activeBlock.src;
+      
+      if (isLiveMode) {
+        audio.play().catch(console.warn);
+      }
+    }
+  } else {
+    // === ВРЕМЯ НЕ НАСТУПИЛО (или перерыв) ===
+    // Включаем запасной файл (перебивку), если он есть и мы не в эфире
+    if (!currentTrackSrc || currentTrackSrc !== playlistData.fallbackAudio) {
+      console.log('Вне эфира. Играет перебивка.');
+      titleEl.textContent = 'Перерыв / Перебивка';
+artistEl.textContent = 'Честняков FM';
+      currentTrackSrc = playlistData.fallbackAudio;
+      
+      audio.src = playlistData.fallbackAudio;
+      audio.loop = true; // Перебивка играет по кругу
+      
+      if (isLiveMode) {
+        audio.play().catch(console.warn);
+      }
+    }
+  }
+}
+
+// === 4. Логика окончания трека (IF/ELSE) ===
+audio.addEventListener('ended', async () => {
+  // Трек закончился. Проверяем время: может, следующий уже начался?
+  await checkSchedule();
+  
+  // Если время не наступило и мы не в фоллбэке — включаем перебивку
+  if (!isLiveMode) return; // Если юзер на паузе, ничего не делаем
+  
+  if (currentTrackSrc !== playlistData.fallbackAudio) {
+    // Если трек кончился, а время следующего не пришло, checkSchedule 
+    // сам переключит на fallbackAudio и запустит его по кругу (audio.loop = true)
+    audio.play().catch(console.warn);
+  }
+});
+
+// === 5. Запуск цикла проверки (каждые 10 секунд) ===
+function startScheduleChecker() {
+  checkSchedule(); // Первый запуск
+  scheduleCheckInterval = setInterval(checkSchedule, 10000); // Проверка каждые 10 сек
+}
+
+// === 6. Управление (Play/Pause) ===
+playBtn.addEventListener('click', () => {
+  if (audio.paused) {
+    isLiveMode = true;
+    audio.play().catch(console.warn);
     playBtn.textContent = '⏸';
-    eq.classList.add('playing');
-  }).catch(err => {
-    console.warn('Не удалось воспроизвести:', err);
-  });
-}
-
-function pauseAudio() {
-  audio.pause();
-  playing = false;
-  playBtn.textContent = '▶';
-  eq.classList.remove('playing');
-}
-
-function togglePlay() {
-  if (!playlist.length) return;
-  if (audio.paused) playAudio();
-  else pauseAudio();
-}
-
-function nextTrack() {
-  if (shuffle) {
-    let r = index;
-    while (playlist.length > 1 && r === index) r = Math.floor(Math.random() * playlist.length);
-    loadTrack(r);
   } else {
-    loadTrack(index + 1);
-  }
-}
-
-function prevTrack() {
-  // если прошло >3 сек — перемотать в начало
-  if (audio.currentTime > 3) {
-    audio.currentTime = 0;
-    return;
-  }
-  loadTrack(index - 1);
-}
-
-// === Форматирование времени ===
-function fmt(t) {
-  if (!isFinite(t)) return '0:00';
-  const m = Math.floor(t / 60);
-  const s = Math.floor(t % 60).toString().padStart(2, '0');
-  return `${m}:${s}`;
-}
-
-// === События ===
-playBtn.addEventListener('click', togglePlay);
-nextBtn.addEventListener('click', nextTrack);
-prevBtn.addEventListener('click', prevTrack);
-
-shuffleBtn.addEventListener('click', () => {
-  shuffle = !shuffle;
-  shuffleBtn.classList.toggle('active', shuffle);
-});
-
-repeatBtn.addEventListener('click', () => {
-  repeat = !repeat;
-  repeatBtn.classList.toggle('active', repeat);
-});
-audio.addEventListener('loadedmetadata', () => {
-  durationEl.textContent = fmt(audio.duration);
-});
-
-audio.addEventListener('timeupdate', () => {
-  if (!audio.duration) return;
-  const p = (audio.currentTime / audio.duration) * 100;
-  progress.value = p;
-  progress.style.setProperty('--fill', p + '%');
-  currentTimeEl.textContent = fmt(audio.currentTime);
-});
-
-audio.addEventListener('ended', () => {
-  if (repeat) {
-    nextTrack();
-  } else {
-    pauseAudio();
+    isLiveMode = false;
+    audio.pause();
+    playBtn.textContent = '▶';
   }
 });
 
-audio.addEventListener('play',  () => { playing = true;  playBtn.textContent = '⏸'; eq.classList.add('playing'); });
-audio.addEventListener('pause', () => { playing = false; playBtn.textContent = '▶'; eq.classList.remove('playing'); });
-
-progress.addEventListener('input', () => {
-  if (!audio.duration) return;
-  const t = (progress.value / 100) * audio.duration;
-  audio.currentTime = t;
-  progress.style.setProperty('--fill', progress.value + '%');
+// === 7. Громкость ===
+volBtn.addEventListener('click', () => {
+  volumeSlider.classList.toggle('show-slider');
 });
 
-volume.addEventListener('input', () => {
-  audio.volume = volume.value;
+volumeSlider.addEventListener('input', () => {
+  audio.volume = volumeSlider.value;
 });
-audio.volume = volume.value;
+audio.volume = volumeSlider.value;
 
-// === Старт ===
-loadPlaylist();
+// === 🎨 Визуализация фона (код из прошлого сообщения) ===
+// ... (вставь сюда код визуализации startBgFx и stopBgFx из прошлого ответа) ...
+// Только не забудь привязать:
+// audio.addEventListener('play', startBgFx);
+// audio.addEventListener('pause', stopBgFx);
+
+init();
