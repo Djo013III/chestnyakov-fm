@@ -1,0 +1,170 @@
+const audio     = document.getElementById('audio');
+const playBtn   = document.getElementById('playBtn');
+const prevBtn   = document.getElementById('prevBtn');
+const nextBtn   = document.getElementById('nextBtn');
+const shuffleBtn= document.getElementById('shuffleBtn');
+const repeatBtn = document.getElementById('repeatBtn');
+const progress  = document.getElementById('progress');
+const volume    = document.getElementById('volume');
+const titleEl   = document.getElementById('title');
+const artistEl  = document.getElementById('artist');
+const coverEl   = document.getElementById('cover');
+const currentTimeEl = document.getElementById('currentTime');
+const durationEl    = document.getElementById('duration');
+const eq        = document.getElementById('eq');
+
+let playlist = [];
+let index = 0;
+let shuffle = false;
+let repeat = true; // по умолчанию повтор включён
+let playing = false;
+
+// Заглушка-обложка (SVG data URI)
+const PLACEHOLDER = 'data:image/svg+xml;utf8,' + encodeURIComponent(`
+<svg xmlns="http://www.w3.org/2000/svg" width="400" height="400">
+  <defs>
+    <linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#7c5cff"/>
+      <stop offset="1" stop-color="#00d4ff"/>
+    </linearGradient>
+  </defs>
+  <rect width="400" height="400" fill="#14141f"/>
+  <circle cx="200" cy="200" r="110" fill="url(#g)" opacity="0.25"/>
+  <text x="200" y="235" font-size="130" text-anchor="middle" fill="url(#g)" font-family="Arial">♫</text>
+</svg>`);
+
+// === Загрузка плейлиста ===
+async function loadPlaylist() {
+  try {
+    const res = await fetch('playlist.json', { cache: 'no-store' });
+    playlist = await res.json();
+    if (!playlist.length) throw new Error('Плейлист пуст');
+    loadTrack(0, false);
+  } catch (e) {
+    console.error('Ошибка загрузки плейлиста:', e);
+    titleEl.textContent = 'Не удалось загрузить плейлист';
+    artistEl.textContent = 'Проверьте playlist.json';
+    coverEl.src = PLACEHOLDER;
+  }
+}
+
+function loadTrack(i, autoplay = true) {
+  if (!playlist.length) return;
+  index = (i + playlist.length) % playlist.length;
+  const track = playlist[index];
+
+  audio.src = track.src;
+  titleEl.textContent = track.title || 'Без названия';
+  artistEl.textContent = track.artist || 'Честняков FM';
+  coverEl.src = track.cover || PLACEHOLDER;
+  coverEl.onerror = () => { coverEl.src = PLACEHOLDER; };
+
+  progress.value = 0;
+  progress.style.setProperty('--fill', '0%');
+  currentTimeEl.textContent = '0:00';
+  durationEl.textContent = '0:00';
+
+  if (autoplay) playAudio();
+}
+
+function playAudio() {
+  audio.play().then(() => {
+    playing = true;
+    playBtn.textContent = '⏸';
+    eq.classList.add('playing');
+  }).catch(err => {
+    console.warn('Не удалось воспроизвести:', err);
+  });
+}
+
+function pauseAudio() {
+  audio.pause();
+  playing = false;
+  playBtn.textContent = '▶';
+  eq.classList.remove('playing');
+}
+
+function togglePlay() {
+  if (!playlist.length) return;
+  if (audio.paused) playAudio();
+  else pauseAudio();
+}
+
+function nextTrack() {
+  if (shuffle) {
+    let r = index;
+    while (playlist.length > 1 && r === index) r = Math.floor(Math.random() * playlist.length);
+    loadTrack(r);
+  } else {
+    loadTrack(index + 1);
+  }
+}
+
+function prevTrack() {
+  // если прошло >3 сек — перемотать в начало
+  if (audio.currentTime > 3) {
+    audio.currentTime = 0;
+    return;
+  }
+  loadTrack(index - 1);
+}
+
+// === Форматирование времени ===
+function fmt(t) {
+  if (!isFinite(t)) return '0:00';
+  const m = Math.floor(t / 60);
+  const s = Math.floor(t % 60).toString().padStart(2, '0');
+  return `${m}:${s}`;
+}
+
+// === События ===
+playBtn.addEventListener('click', togglePlay);
+nextBtn.addEventListener('click', nextTrack);
+prevBtn.addEventListener('click', prevTrack);
+
+shuffleBtn.addEventListener('click', () => {
+  shuffle = !shuffle;
+  shuffleBtn.classList.toggle('active', shuffle);
+});
+
+repeatBtn.addEventListener('click', () => {
+  repeat = !repeat;
+  repeatBtn.classList.toggle('active', repeat);
+});
+audio.addEventListener('loadedmetadata', () => {
+  durationEl.textContent = fmt(audio.duration);
+});
+
+audio.addEventListener('timeupdate', () => {
+  if (!audio.duration) return;
+  const p = (audio.currentTime / audio.duration) * 100;
+  progress.value = p;
+  progress.style.setProperty('--fill', p + '%');
+  currentTimeEl.textContent = fmt(audio.currentTime);
+});
+
+audio.addEventListener('ended', () => {
+  if (repeat) {
+    nextTrack();
+  } else {
+    pauseAudio();
+  }
+});
+
+audio.addEventListener('play',  () => { playing = true;  playBtn.textContent = '⏸'; eq.classList.add('playing'); });
+audio.addEventListener('pause', () => { playing = false; playBtn.textContent = '▶'; eq.classList.remove('playing'); });
+
+progress.addEventListener('input', () => {
+  if (!audio.duration) return;
+  const t = (progress.value / 100) * audio.duration;
+  audio.currentTime = t;
+  progress.style.setProperty('--fill', progress.value + '%');
+});
+
+volume.addEventListener('input', () => {
+  audio.volume = volume.value;
+});
+audio.volume = volume.value;
+
+// === Старт ===
+loadPlaylist();
